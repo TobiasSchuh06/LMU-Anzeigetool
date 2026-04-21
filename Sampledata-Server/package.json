@@ -1,0 +1,12 @@
+{
+  "name": "sampledata-server",
+  "version": "1.0.0",
+  "description": "This is a Sample-Server which provides mock-data for the tool that shows telemetry data.",
+  "license": "ISC",
+  "author": "Tobias Schuh",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  }
+}
