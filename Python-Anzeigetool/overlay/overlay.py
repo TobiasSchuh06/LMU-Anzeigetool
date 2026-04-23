@@ -1,100 +1,116 @@
 from PyQt5 import QtWidgets, QtCore, QtGui
-import sys
 import ctypes
 
 
-class TelemetryOverlay(QtWidgets.QWidget):
+class GameInfoPanel(QtWidgets.QWidget):
     def __init__(self, game_state):
         super().__init__()
         self.game_state = game_state
 
-        # Fenstereigenschaften
         self.setWindowFlags(
             QtCore.Qt.FramelessWindowHint |
             QtCore.Qt.WindowStaysOnTopHint |
-            QtCore.Qt.Tool                  # kein Taskbar-Eintrag
+            QtCore.Qt.Tool
         )
         self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
-        self.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)  # Klicks gehen durch
-        self.setGeometry(50, 50, 300, 230)
+        self.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
 
-        # ~60 FPS Update-Timer
+        # Rechts oben
+        screen = QtWidgets.QApplication.primaryScreen().geometry()
+        panel_w = 300
+        panel_h = 200
+        x = screen.width() - panel_w - 20
+        self.setGeometry(x, 20, panel_w, panel_h)
+
         self.timer = QtCore.QTimer()
         self.timer.timeout.connect(self.update)
         self.timer.start(16)
 
     def paintEvent(self, event):
-        painter = QtGui.QPainter(self)
-        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        with self.game_state.lock:
+            painter = QtGui.QPainter(self)
+            painter.setRenderHint(QtGui.QPainter.Antialiasing)
 
-        telemetry = self.game_state.telemetry
-        scoring   = self.game_state.scoring
+            scoring   = self.game_state.scoring
+            telemetry = self.game_state.telemetry
 
-        # Hintergrund-Panel
-        painter.setBrush(QtGui.QColor(0, 0, 0, 160))
-        painter.setPen(QtCore.Qt.NoPen)
-        painter.drawRoundedRect(0, 0, self.width(), self.height(), 12, 12)
+            if telemetry is None:
+                return
 
-        if not telemetry:
-            painter.setPen(QtGui.QColor(200, 200, 200))
-            painter.setFont(QtGui.QFont("Arial", 13))
-            painter.drawText(15, 30, "Waiting for data...")
-            return
+            # harte Absicherung
+            if not hasattr(telemetry, "throttle"):
+                return
 
-        speed    = int(telemetry.speed)   if telemetry.speed    else 0
-        gear     = str(telemetry.gear)    if telemetry.gear is not None else "-"
-        rpm      = int(telemetry.rpm)     if telemetry.rpm      else 0
-        fuel     = round(telemetry.fuel, 1) if telemetry.fuel   else 0
-        throttle = int((telemetry.throttle or 0) * 100)
-        brake    = int((telemetry.brake   or 0) * 100)
+            # Hintergrund
+            painter.setBrush(QtGui.QColor(0, 0, 0, 160))
+            painter.setPen(QtCore.Qt.NoPen)
+            painter.drawRoundedRect(0, 0, self.width(), self.height(), 12, 12)
 
-        entries = [
-            (f"Speed",    f"{speed} km/h",  QtGui.QColor(255, 255, 255)),
-            (f"Gear",     gear,             QtGui.QColor(255, 255, 255)),
-            (f"RPM",      f"{rpm}",         QtGui.QColor(255, 220, 80)),
-            (f"Fuel",     f"{fuel} L",      QtGui.QColor(80, 200, 255)),
-            (f"Throttle", f"{throttle}%",   QtGui.QColor(80, 255, 100)),
-            (f"Brake",    f"{brake}%",      QtGui.QColor(255, 80, 80)),
-        ]
+            if not scoring and not telemetry:
+                painter.setPen(QtGui.QColor(200, 200, 200))
+                painter.setFont(QtGui.QFont("Arial", 13))
+                painter.drawText(15, 30, "Waiting for data...")
+                return
 
-        label_font = QtGui.QFont("Arial", 11)
-        label_font.setBold(False)
-        value_font = QtGui.QFont("Arial", 13)
-        value_font.setBold(True)
+            # Werte auslesen
+            position   = str(scoring.player_vehicle.position) if scoring and scoring.player_vehicle and scoring.player_vehicle.position is not None else "-"
+            current_lap = scoring.player_vehicle.lap if scoring and scoring.player_vehicle else None
+            laps_current = str(current_lap) if current_lap is not None else "-"
 
-        y = 18
-        for label, value, color in entries:
-            y += 28
+            laps = f"{laps_current}"
 
-            # Label (links, grau)
-            painter.setFont(label_font)
-            painter.setPen(QtGui.QColor(150, 150, 150))
-            painter.drawText(15, y, label)
+            lap_time  = self._fmt_time(self.game_state.current_lap_time)
+            best_lap  = self._fmt_time(self.game_state.best_lap_time)
+            last_lap  = self._fmt_time(self.game_state.last_lap_time)
 
-            # Wert (rechts, farbig)
-            painter.setFont(value_font)
-            painter.setPen(color)
-            fm = QtGui.QFontMetrics(value_font)
-            text_w = fm.horizontalAdvance(value)
-            painter.drawText(self.width() - text_w - 15, y, value)
+            entries = [
+                ("Position",      position,  QtGui.QColor(255, 220, 80)),
+                ("Runde",         laps,      QtGui.QColor(255, 255, 255)),
+                ("Rundenzeit",    lap_time,  QtGui.QColor(255, 255, 255)),
+                ("Schnellste",    best_lap,  QtGui.QColor(180, 100, 255)),
+                ("Letzte Runde",  last_lap,  QtGui.QColor(150, 200, 255)),
+            ]
 
-        # Strecken-Info unten
-        if scoring and scoring.track:
-            painter.setFont(label_font)
-            painter.setPen(QtGui.QColor(120, 120, 180))
-            painter.drawText(15, self.height() - 10, f"{scoring.track}  |  {scoring.session or ''}")
+            label_font = QtGui.QFont("Arial", 11)
+            label_font.setBold(False)
+            value_font = QtGui.QFont("Arial", 13)
+            value_font.setBold(True)
+
+            y = 18
+            for label, value, color in entries:
+                y += 32
+
+                painter.setFont(label_font)
+                painter.setPen(QtGui.QColor(150, 150, 150))
+                painter.drawText(15, y, label)
+
+                painter.setFont(value_font)
+                painter.setPen(color)
+                fm = QtGui.QFontMetrics(value_font)
+                text_w = fm.horizontalAdvance(value)
+                painter.drawText(self.width() - text_w - 15, y, value)
+
+    @staticmethod
+    def _fmt_time(seconds):
+        if seconds is None or seconds <= 0:
+            return "--:--.---"
+        minutes = int(seconds // 60)
+        secs    = int(seconds % 60)
+        millis  = int((seconds % 1) * 1000)
+        return f"{minutes}:{secs:02d}.{millis:03d}"
 
 
 def run_overlay(game_state):
+    app = QtWidgets.QApplication.__new__(QtWidgets.QApplication)
+    import sys
     app = QtWidgets.QApplication(sys.argv)
 
-    # Windows: Fenster als "layered window" markieren (nötig für Transparenz)
-    window = TelemetryOverlay(game_state)
+    window = GameInfoPanel(game_state)
     window.show()
 
-    # Fenster nach ganz vorne zwingen
     hwnd = int(window.winId())
     HWND_TOPMOST = -1
     ctypes.windll.user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, 0x0003)
 
+    import sys
     sys.exit(app.exec_())

@@ -1,14 +1,12 @@
-import overlay_lib
-from overlay_lib import Vector2D, RgbaColor, SkDrawCircle
+import socket
 
-def callback():
-    return [SkDrawCircle(Vector2D(960, 540), 10, RgbaColor(255, 255, 255, 255), 1),
-            SkDrawRect(Vector2D(300, 100), Vector2D(150, 50), RgbaColor(255, 0, 0, 255), 2),
-            ]
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.bind(("0.0.0.0", 5000))
+sock.settimeout(10)
 
-overlay = overlay_lib.Overlay(
-    drawlistCallback=callback,
-    refreshTimeout=1
-)
-
-overlay.spawn()
+print("Warte auf Daten...")
+try:
+    data, addr = sock.recvfrom(65535)
+    print(f"Daten empfangen von {addr}: {data[:200]}")
+except socket.timeout:
+    print("Timeout - keine Daten empfangen")

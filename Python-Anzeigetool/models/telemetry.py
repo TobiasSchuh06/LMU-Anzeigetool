@@ -6,8 +6,9 @@ class TelemetryData:
         self.rpm = data.get("mEngineRPM")
         self.fuel = data.get("mFuel")
 
-        self.throttle = data.get("mUnfilteredThrottle")
-        self.brake = data.get("mUnfilteredBrake")
+        self.throttle = getattr(data, "throttle", 0.0) or 0.0
+        self.brake = getattr(data, "brake", 0.0) or 0.0
+        self.speed = self._calc_speed(data.get("mLocalVel", {}))
 
         self.sector = data.get("mCurrentSector")
 
